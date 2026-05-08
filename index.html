@@ -239,14 +239,20 @@
         const file = e.target.files[0];
         if (!file) return;
 
-        Papa.parse(file, {
-            header: true,
-            skipEmptyLines: true,
-            encoding: "ISO-8859-1",
-            transformHeader: function(header) {
-                return header.trim().toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
-            },
-            complete: function(results) {
+        const apiURL = "https://script.google.com/macros/s/AKfycbyIdNpxM5_zqXVyHoE7QsfslfM1TeeUo0STAePRXnwVTeL5qScx5cxp5cJVK8M9tz8K/exec";
+
+    fetch(apiURL)
+        .then(response => response.json())
+        .then(rawData => {
+            const data = rawData.map(row => {
+                const newRow = {};
+                for (let key in row) {
+                    const newKey = key.trim().toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+                    newRow[newKey] = row[key];
+                }
+                return newRow;
+            });
+            const results = { data: data };
                 processData(results.data);
                 initCalendar();
             }
@@ -846,7 +852,7 @@
                 draggedTemplate = false;
             }
         }
-    });
+    }).catch(err => console.error("Erro Fetch:", err));
 
     initCalendar();
     populateFilters();
