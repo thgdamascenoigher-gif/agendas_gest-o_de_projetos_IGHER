@@ -1,0 +1,855 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <title>Visualização de Agenda - Grade com Drag and Drop</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/PapaParse/5.4.1/papaparse.min.js"></script>
+    <style>
+        :root {
+            --ram-color: #ff9800;
+            --fupg-color: #4caf50;
+            --fupi-color: #2196f3;
+            --visita-color: #9c27b0;
+        }
+        body { font-family: Arial, sans-serif; margin: 0; display: flex; height: 100vh; overflow: hidden; background-color: #fff; }
+        
+        #sidebar { width: 320px; background: #f4f4f4; border-right: 1px solid #ccc; display: flex; flex-direction: column; padding: 15px; overflow-y: auto; z-index: 10; }
+        .filter-section { margin-bottom: 20px; border-bottom: 1px solid #ddd; padding-bottom: 10px; }
+        .filter-section h3 { font-size: 14px; margin-top: 0; margin-bottom: 10px; text-transform: uppercase; color: #333; }
+        .checkbox-label { display: block; margin-bottom: 5px; font-size: 13px; cursor: pointer; }
+        
+        select, input[type="text"], input[type="date"], input[type="time"], input[type="number"] { width: 100%; padding: 6px; border: 1px solid #ccc; border-radius: 3px; box-sizing: border-box; margin-bottom: 5px; font-size: 13px; }
+        
+        button { padding: 8px; border: none; border-radius: 4px; cursor: pointer; width: 100%; color: white; font-weight: bold; font-size: 13px; margin-bottom: 5px; }
+        .btn-primary { background: #007bff; }
+        .btn-success { background: #28a745; }
+        .btn-danger { background: #dc3545; }
+        .btn-secondary { background: #6c757d; }
+        .btn-warning { background: #ffc107; color: #000; }
+        
+        .flex-row { display: flex; gap: 5px; }
+        
+        .legend-item { cursor: pointer; user-select: none; margin-bottom: 5px; font-size: 13px; padding: 4px; border-radius: 3px; transition: background 0.2s; display: flex; align-items: center;}
+        .legend-item:hover { background: #e0e0e0; }
+        .legend-item.active { outline: 2px solid #555; background: #e0e0e0; }
+        .color-box { display: inline-block; width: 14px; height: 14px; margin-right: 8px; border-radius: 3px; }
+        
+        #viewport { flex-grow: 1; display: flex; flex-direction: column; overflow: hidden; position: relative; }
+        #sticky-header { 
+            background: #fff; 
+            border-bottom: 1px solid #ddd; 
+            display: flex; 
+            flex-direction: column;
+            position: sticky;
+            top: 0;
+            z-index: 5;
+        }
+        #month-title { padding: 15px 20px; font-size: 22px; font-weight: bold; color: #333; }
+        .weekdays { display: grid; grid-template-columns: repeat(7, 1fr); text-align: center; font-weight: bold; padding: 10px 0; font-size: 13px; color: #666; border-top: 1px solid #eee; }
+        
+        #calendar-container { flex-grow: 1; overflow-y: auto; overflow-x: hidden; scroll-behavior: smooth; }
+        
+        .month-grid { display: grid; grid-template-columns: repeat(7, 1fr); border-bottom: 1px solid #eee; }
+        .day-cell { min-height: 120px; border-right: 1px solid #eee; border-top: 1px solid #eee; padding: 5px; display: flex; flex-direction: column; transition: background-color 0.2s; }
+        .day-cell:nth-child(7n) { border-right: none; }
+        .day-cell.empty { background-color: #fafafa; }
+        .day-cell.today .day-number { background-color: #1a73e8; color: #fff; border-radius: 50%; width: 24px; height: 24px; display: flex; align-items: center; justify-content: center; margin: 0 auto 5px auto; }
+        .day-cell.drag-over { background-color: #e8f0fe !important; outline: 2px dashed #1a73e8; outline-offset: -2px; }
+        .day-number { font-size: 12px; color: #333; text-align: center; margin-bottom: 5px; font-weight: bold; width: 24px; height: 24px; display: flex; align-items: center; justify-content: center; margin-left: auto; margin-right: auto; pointer-events: none; }
+        
+        .events-container { flex-grow: 1; pointer-events: none; }
+        
+        .event-card { 
+            position: relative;
+            padding: 3px 6px; 
+            padding-right: 35px;
+            border-radius: 3px; 
+            color: white; 
+            font-size: 11px; 
+            margin-bottom: 3px; 
+            cursor: pointer;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            box-shadow: 0 1px 2px rgba(0,0,0,0.1);
+            transition: opacity 0.2s;
+            pointer-events: auto;
+        }
+        .event-card:active { cursor: grabbing; }
+        .event-card.dimmed { opacity: 0.15; }
+
+        .card-actions {
+            position: absolute;
+            right: 2px;
+            top: 50%;
+            transform: translateY(-50%);
+            display: flex;
+            gap: 2px;
+            opacity: 0;
+            transition: opacity 0.2s;
+        }
+        .event-card:hover .card-actions { opacity: 1; }
+        .action-btn {
+            background: rgba(0,0,0,0.4);
+            border: none;
+            color: white;
+            padding: 2px 4px;
+            border-radius: 2px;
+            cursor: pointer;
+            font-size: 9px;
+            font-weight: bold;
+        }
+        .action-btn:hover { background: rgba(0,0,0,0.7); }
+
+        #analytics-panel { margin-top: 15px; background: #fff; border: 1px solid #ccc; padding: 10px; border-radius: 4px; display: none; font-size: 13px; }
+        #analytics-panel.active { display: block; }
+        .stat-week { font-weight: bold; margin-top: 15px; border-bottom: 1px solid #eee; padding-bottom: 3px; color: #1a73e8;}
+        .stat-item { display: flex; justify-content: space-between; padding: 4px 2px; border-bottom: 1px dashed #f0f0f0;}
+        .stat-item:last-child { border-bottom: none; }
+        .top-consultant { background-color: #f8d7da; color: #721c24; font-weight: bold; border-radius: 3px; }
+        
+        .month-separator { height: 20px; background-color: #f8f9fa; border-top: 1px solid #eee; border-bottom: 1px solid #eee; grid-column: 1 / -1; display: flex; align-items: center; justify-content: center; font-size: 12px; color: #999; font-weight: bold; text-transform: uppercase; letter-spacing: 1px; }
+        
+        .scrollable-filter { max-height: 150px; overflow-y: auto; border: 1px solid #e0e0e0; padding: 8px; border-radius: 4px; background: #fff; margin-bottom: 10px;}
+
+        .modal { display: none; position: fixed; z-index: 1000; left: 0; top: 0; width: 100%; height: 100%; background-color: rgba(0,0,0,0.5); align-items: center; justify-content: center; }
+        .modal.active { display: flex; }
+        .modal-content { background-color: #fff; padding: 20px; border-radius: 5px; width: 300px; box-shadow: 0 4px 6px rgba(0,0,0,0.1); }
+        .modal-content h3 { margin-top: 0; }
+        .modal-details { font-size: 13px; margin-bottom: 15px; color: #555; line-height: 1.5; }
+    </style>
+</head>
+<body>
+
+<div id="sidebar">
+    <div class="filter-section">
+        <h3>Arquivo</h3>
+        <input type="file" id="csv-file" accept=".csv" style="width:100%; margin-bottom: 0;">
+    </div>
+
+    <div class="filter-section">
+        <h3 id="form-title">Configurar Evento</h3>
+        <select id="new-tipo">
+            <option value="RAM">RAM (60 min)</option>
+            <option value="FUP Grupo">FUP Grupo (30 min)</option>
+            <option value="Visita">Visita</option>
+            <option value="Ciclo">CICLO (RAM + 3 FUPs/RAMs intercalados)</option>
+        </select>
+        <input list="lista-clientes" id="new-cliente" placeholder="Selecione ou digite o Cliente">
+        <datalist id="lista-clientes"></datalist>
+        
+        <div style="font-size: 11px; font-weight: bold; margin-bottom: 3px;">PARTICIPANTES:</div>
+        <div id="participantes-selecao" class="scrollable-filter" style="margin-bottom: 5px;"></div>
+        
+        <div class="flex-row" id="edit-actions" style="display:none; margin-top: 5px;">
+            <button id="btn-save-edit" class="btn-warning" style="width: 70%;">Salvar Edição</button>
+            <button id="btn-cancel-edit" class="btn-secondary" style="width: 30%;">X</button>
+        </div>
+
+        <div id="drag-template" draggable="true" style="padding: 10px; background: #e3f2fd; border: 2px dashed #1a73e8; border-radius: 4px; text-align: center; cursor: grab; font-weight: bold; margin-top: 10px; color: #1a73e8; font-size: 12px;">
+            ≡ Arrastar para o Calendário
+        </div>
+    </div>
+
+    <div class="filter-section">
+        <h3>Legenda (Clique para focar)</h3>
+        <div class="legend-item" id="leg-ram" onclick="toggleHighlight('ram')">
+            <span class="color-box" style="background-color: var(--ram-color);"></span> RAM
+        </div>
+        <div class="legend-item" id="leg-grupo" onclick="toggleHighlight('grupo')">
+            <span class="color-box" style="background-color: var(--fupg-color);"></span> FUP Grupo
+        </div>
+        <div class="legend-item" id="leg-individual" onclick="toggleHighlight('individual')">
+            <span class="color-box" style="background-color: var(--fupi-color);"></span> FUP Individual
+        </div>
+        <div class="legend-item" id="leg-visita" onclick="toggleHighlight('visita')">
+            <span class="color-box" style="background-color: var(--visita-color);"></span> Visita
+        </div>
+    </div>
+
+    <div class="filter-section">
+        <h3>Seleções Rápidas</h3>
+        <div class="flex-row">
+            <button id="btn-clear-filters" class="btn-secondary">Limpar Tudo</button>
+            <button id="btn-select-all" class="btn-secondary">Marcar Tudo</button>
+        </div>
+    </div>
+
+    <div class="filter-section">
+        <h3>Filtrar Clientes</h3>
+        <div id="clientes-list" class="scrollable-filter"></div>
+    </div>
+
+    <div class="filter-section">
+        <h3>Filtrar Participantes</h3>
+        <div id="participantes-list" class="scrollable-filter"></div>
+    </div>
+
+    <button id="btn-update-stats" class="btn-primary">Atualizar Ficha de Horas</button>
+    <button id="analytics-toggle" class="btn-secondary">Ocultar/Exibir Ficha</button>
+    <div id="analytics-panel"></div>
+
+    <button id="btn-export-csv" class="btn-success" style="margin-top: 20px;">Exportar CSV</button>
+</div>
+
+<div id="viewport">
+    <div id="sticky-header">
+        <div id="month-title">Aguardando arquivo...</div>
+        <div class="weekdays">
+            <div>DOM</div><div>SEG</div><div>TER</div><div>QUA</div><div>QUI</div><div>SEX</div><div>SÁB</div>
+        </div>
+    </div>
+    <div id="calendar-container"></div>
+</div>
+
+<div id="event-modal" class="modal">
+    <div class="modal-content">
+        <h3>Opções do Evento</h3>
+        <div id="modal-details" class="modal-details"></div>
+        <button id="btn-copy" class="btn-success">Copiar (Duplicar)</button>
+        <button id="btn-close-modal" class="btn-secondary" style="margin-top: 10px;">Fechar</button>
+    </div>
+</div>
+
+<script>
+    let eventsData = [];
+    let uniqueConsultores = new Set([
+        'Alessandra', 'Artur', 'Bryan', 'Carlos', 'Charlie', 
+        'Evandro', 'Heitor', 'Juliana', 'Luan', 'Marcus', 
+        'Renata', 'Thiago', 'Victor', 'Vittor'
+    ]);
+    let uniqueClientes = new Set();
+    let activeHighlight = null;
+    let draggedEventId = null;
+    let currentEventId = null;
+    let draggedTemplate = false;
+    let editingEventId = null;
+
+    const container = document.getElementById('calendar-container');
+    const headerTitle = document.getElementById('month-title');
+
+    const colors = {
+        'ram': 'var(--ram-color)',
+        'grupo': 'var(--fupg-color)',
+        'individual': 'var(--fupi-color)',
+        'visita': 'var(--visita-color)'
+    };
+
+    document.getElementById('csv-file').addEventListener('change', function(e) {
+        const file = e.target.files[0];
+        if (!file) return;
+
+        Papa.parse(file, {
+            header: true,
+            skipEmptyLines: true,
+            encoding: "ISO-8859-1",
+            transformHeader: function(header) {
+                return header.trim().toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+            },
+            complete: function(results) {
+                processData(results.data);
+                initCalendar();
+            }
+        });
+    });
+
+    function processData(data) {
+        eventsData = [];
+
+        data.forEach((row, index) => {
+            if (!row.data) return;
+
+            const parts = row.data.split('/');
+            if (parts.length !== 3) return;
+            const dateISO = `${parts[2]}-${parts[1].padStart(2, '0')}-${parts[0].padStart(2, '0')}`;
+            
+            const participantes = row.participantes ? row.participantes.split(',').map(p => p.trim()).filter(p => p) : [];
+            participantes.forEach(p => uniqueConsultores.add(p));
+            if (row.cliente) uniqueClientes.add(row.cliente.trim());
+
+            let tipoKey = 'default';
+            const tipoLower = (row.tipo || '').toLowerCase();
+            if (tipoLower.includes('ram')) {
+                tipoKey = 'ram';
+                if (!participantes.includes('Thiago')) participantes.push('Thiago');
+            }
+            else if (tipoLower.includes('grupo') || tipoLower.includes('fup')) tipoKey = 'grupo';
+            else if (tipoLower.includes('individual')) tipoKey = 'individual';
+            else if (tipoLower.includes('visita')) tipoKey = 'visita';
+
+            eventsData.push({
+                id: Date.now() + index,
+                date: dateISO,
+                time: row.horario || '',
+                cliente: row.cliente || 'N/A',
+                duracao: parseInt(row['duracao (min)']) || 0,
+                participantes: participantes,
+                color: colors[tipoKey] || '#9e9e9e',
+                tipo: row.tipo,
+                tipoKey: tipoKey
+            });
+        });
+
+        populateFilters();
+    }
+
+    document.addEventListener('click', e => {
+        const card = e.target.closest('.event-card');
+        if (card) {
+            if (e.target.closest('.action-btn')) return;
+
+            currentEventId = parseInt(card.dataset.id);
+            const ev = eventsData.find(x => x.id === currentEventId);
+            if (ev) {
+                document.getElementById('modal-details').innerHTML = `
+                    <strong>Cliente:</strong> ${ev.cliente}<br>
+                    <strong>Data:</strong> ${ev.date.split('-').reverse().join('/')}<br>
+                    <strong>Duração:</strong> ${ev.duracao} min<br>
+                    <strong>Participantes:</strong> ${ev.participantes.join(', ')}<br>
+                    <strong>Tipo:</strong> ${ev.tipo}
+                `;
+                document.getElementById('event-modal').classList.add('active');
+            }
+        }
+    });
+
+    document.getElementById('btn-close-modal').addEventListener('click', () => {
+        document.getElementById('event-modal').classList.remove('active');
+        currentEventId = null;
+    });
+
+    function deleteEvent(id) {
+        eventsData = eventsData.filter(x => x.id !== id);
+        renderEvents();
+    }
+
+    function startEdit(id) {
+        const ev = eventsData.find(x => x.id === id);
+        if (!ev) return;
+
+        editingEventId = id;
+        document.getElementById('form-title').innerText = "Editando Evento";
+        document.getElementById('new-tipo').value = ev.tipo;
+        document.getElementById('new-cliente').value = ev.cliente;
+        document.getElementById('edit-actions').style.display = 'flex';
+        document.getElementById('drag-template').style.display = 'none';
+
+        const container = document.getElementById('participantes-selecao');
+        container.querySelectorAll('input').forEach(input => {
+            input.checked = ev.participantes.includes(input.value);
+        });
+        
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+
+    document.getElementById('btn-cancel-edit').addEventListener('click', resetForm);
+
+    document.getElementById('btn-save-edit').addEventListener('click', () => {
+        const ev = eventsData.find(x => x.id === editingEventId);
+        if (ev) {
+            const tipoVal = document.getElementById('new-tipo').value;
+            const clienteVal = document.getElementById('new-cliente').value.trim();
+            const partChecks = document.getElementById('participantes-selecao').querySelectorAll('input:checked');
+            let participantes = Array.from(partChecks).map(i => i.value);
+
+            if (!clienteVal) return alert("Defina um cliente.");
+            
+            let tipoKey = 'default';
+            let duracao = 0;
+            const tipoLower = tipoVal.toLowerCase();
+            if (tipoLower.includes('ram')) { 
+                tipoKey = 'ram'; 
+                duracao = 60; 
+                if (!participantes.includes('Thiago')) {
+                    participantes.push('Thiago');
+                }
+            }
+            else if (tipoLower.includes('grupo') || tipoLower.includes('fup')) { tipoKey = 'grupo'; duracao = 30; }
+            else if (tipoLower.includes('visita')) { tipoKey = 'visita'; duracao = 60; }
+
+            ev.tipo = tipoVal;
+            ev.cliente = clienteVal;
+            ev.participantes = participantes;
+            ev.duracao = duracao;
+            ev.tipoKey = tipoKey;
+            ev.color = colors[tipoKey] || '#9e9e9e';
+
+            resetForm();
+            populateFilters();
+            renderEvents();
+        }
+    });
+
+    function resetForm() {
+        editingEventId = null;
+        document.getElementById('form-title').innerText = "Configurar Evento";
+        document.getElementById('edit-actions').style.display = 'none';
+        document.getElementById('drag-template').style.display = 'block';
+    }
+
+    document.getElementById('btn-copy').addEventListener('click', () => {
+        const ev = eventsData.find(x => x.id === currentEventId);
+        if (ev) {
+            eventsData.push({
+                ...ev,
+                id: Date.now() + Math.random(),
+                participantes: [...ev.participantes]
+            });
+        }
+        document.getElementById('event-modal').classList.remove('active');
+        currentEventId = null;
+        renderEvents();
+    });
+
+    document.getElementById('btn-clear-filters').addEventListener('click', () => {
+        document.querySelectorAll('#clientes-list input, #participantes-list input').forEach(cb => cb.checked = false);
+        renderEvents();
+    });
+
+    document.getElementById('btn-select-all').addEventListener('click', () => {
+        document.querySelectorAll('#clientes-list input, #participantes-list input').forEach(cb => cb.checked = true);
+        renderEvents();
+    });
+
+    document.getElementById('btn-update-stats').addEventListener('click', () => {
+        document.getElementById('analytics-panel').classList.add('active');
+        calculateStatsFromDOM();
+    });
+
+    document.getElementById('analytics-toggle').onclick = () => {
+        document.getElementById('analytics-panel').classList.toggle('active');
+    };
+
+    document.getElementById('btn-export-csv').addEventListener('click', () => {
+        if (eventsData.length === 0) return;
+
+        const exportArray = eventsData.map(ev => {
+            const [y, m, d] = ev.date.split('-');
+            return {
+                'Data': `${d}/${m}/${y}`,
+                'Horário': ev.time,
+                'Duração (min)': ev.duracao,
+                'Tipo': ev.tipo,
+                'Cliente': ev.cliente,
+                'Participantes': ev.participantes.join(', ')
+            };
+        });
+
+        const csv = Papa.unparse(exportArray, { delimiter: ';' });
+        const blob = new Blob(["\uFEFF" + csv], { type: 'text/csv;charset=utf-8;' });
+        
+        const link = document.createElement("a");
+        const url = URL.createObjectURL(blob);
+        link.setAttribute("href", url);
+        link.setAttribute("download", "agenda_exportada.csv");
+        link.style.visibility = 'hidden';
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+    });
+
+    function populateFilters() {
+        const pList = document.getElementById('participantes-list');
+        const existingPInputs = pList.querySelectorAll('input');
+        const isInitialPLoad = existingPInputs.length === 0;
+        const checkedParts = isInitialPLoad ? [] : Array.from(existingPInputs).filter(i => i.checked).map(i => i.value);
+        
+        pList.innerHTML = '';
+        [...uniqueConsultores].sort().forEach(p => {
+            const wasExisting = Array.from(existingPInputs).some(i => i.value === p);
+            const isChecked = isInitialPLoad || checkedParts.includes(p) || !wasExisting;
+            pList.innerHTML += `
+                <label class="checkbox-label">
+                    <input type="checkbox" value="${p}" ${isChecked ? 'checked' : ''} onchange="renderEvents()"> ${p}
+                </label>`;
+        });
+
+        const pSelecao = document.getElementById('participantes-selecao');
+        const currentChecked = Array.from(pSelecao.querySelectorAll('input:checked')).map(i => i.value);
+        pSelecao.innerHTML = '';
+        [...uniqueConsultores].sort().forEach(p => {
+            const isChecked = currentChecked.includes(p);
+            pSelecao.innerHTML += `
+                <label class="checkbox-label" style="margin-bottom: 2px; font-size: 11px;">
+                    <input type="checkbox" value="${p}" ${isChecked ? 'checked' : ''}> ${p}
+                </label>`;
+        });
+
+        const cList = document.getElementById('clientes-list');
+        const existingCInputs = cList.querySelectorAll('input');
+        const isInitialCLoad = existingCInputs.length === 0;
+        const checkedClientes = isInitialCLoad ? [] : Array.from(existingCInputs).filter(i => i.checked).map(i => i.value);
+        
+        cList.innerHTML = '';
+        [...uniqueClientes].sort().forEach(c => {
+            const wasExisting = Array.from(existingCInputs).some(i => i.value === c);
+            const isChecked = isInitialCLoad || checkedClientes.includes(c) || !wasExisting;
+            cList.innerHTML += `
+                <label class="checkbox-label">
+                    <input type="checkbox" value="${c}" ${isChecked ? 'checked' : ''} onchange="renderEvents()"> ${c}
+                </label>`;
+        });
+
+        const datalistClientes = document.getElementById('lista-clientes');
+        datalistClientes.innerHTML = '';
+        [...uniqueClientes].sort().forEach(c => {
+            datalistClientes.innerHTML += `<option value="${c}">`;
+        });
+    }
+
+    function toggleHighlight(tipo) {
+        activeHighlight = activeHighlight === tipo ? null : tipo;
+        document.querySelectorAll('.legend-item').forEach(el => el.classList.remove('active'));
+        if (activeHighlight) {
+            document.getElementById(`leg-${tipo}`).classList.add('active');
+        }
+        renderEvents();
+    }
+
+    function initCalendar() {
+        container.innerHTML = '';
+        
+        let startDate = new Date(2026, 4, 1);
+        const end = new Date(2027, 11, 31);
+        
+        if (eventsData.length > 0) {
+            const firstEventDate = new Date(eventsData.map(e => e.date).sort()[0] + 'T00:00:00');
+            if (firstEventDate < startDate) {
+                startDate = firstEventDate;
+                startDate.setDate(1);
+            }
+        }
+        
+        let currentRenderDate = new Date(startDate);
+        
+        while (currentRenderDate <= end) {
+            const year = currentRenderDate.getFullYear();
+            const month = currentRenderDate.getMonth();
+            
+            const monthWrapper = document.createElement('div');
+            monthWrapper.className = 'month-wrapper';
+            monthWrapper.dataset.monthName = currentRenderDate.toLocaleDateString('pt-BR', { month: 'long', year: 'numeric' });
+            
+            const monthGrid = document.createElement('div');
+            monthGrid.className = 'month-grid';
+            
+            const separator = document.createElement('div');
+            separator.className = 'month-separator';
+            separator.innerText = monthWrapper.dataset.monthName;
+            monthGrid.appendChild(separator);
+
+            const firstDay = new Date(year, month, 1).getDay();
+            const daysInMonth = new Date(year, month + 1, 0).getDate();
+
+            for (let i = 0; i < firstDay; i++) {
+                const emptyCell = document.createElement('div');
+                emptyCell.className = 'day-cell empty';
+                monthGrid.appendChild(emptyCell);
+            }
+
+            for (let day = 1; day <= daysInMonth; day++) {
+                const cellDate = new Date(year, month, day);
+                const dateISO = `${year}-${String(month + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+                const isToday = new Date().toDateString() === cellDate.toDateString();
+
+                const dayCell = document.createElement('div');
+                dayCell.className = `day-cell ${isToday ? 'today' : ''}`;
+                dayCell.dataset.date = dateISO;
+                
+                dayCell.innerHTML = `
+                    <div class="day-number">${day}</div>
+                    <div class="events-container" id="events-${dateISO}"></div>
+                `;
+                monthGrid.appendChild(dayCell);
+            }
+
+            const totalCells = firstDay + daysInMonth;
+            const remainingCells = (7 - (totalCells % 7)) % 7;
+            for (let i = 0; i < remainingCells; i++) {
+                const emptyCell = document.createElement('div');
+                emptyCell.className = 'day-cell empty';
+                monthGrid.appendChild(emptyCell);
+            }
+
+            monthWrapper.appendChild(monthGrid);
+            container.appendChild(monthWrapper);
+
+            currentRenderDate.setMonth(currentRenderDate.getMonth() + 1);
+        }
+
+        setupObserver();
+        renderEvents();
+    }
+
+    function setupObserver() {
+        const options = { root: container, threshold: 0.1 };
+        const observer = new IntersectionObserver((entries) => {
+            entries.forEach(entry => {
+                if (entry.isIntersecting) {
+                    const name = entry.target.dataset.monthName;
+                    headerTitle.innerText = name.charAt(0).toUpperCase() + name.slice(1);
+                }
+            });
+        }, options);
+
+        document.querySelectorAll('.month-wrapper').forEach(section => observer.observe(section));
+    }
+
+    function renderEvents() {
+        const selectedParts = Array.from(document.querySelectorAll('#participantes-list input:checked')).map(i => i.value);
+        const selectedClientes = Array.from(document.querySelectorAll('#clientes-list input:checked')).map(i => i.value);
+        
+        document.querySelectorAll('.events-container').forEach(c => c.innerHTML = '');
+
+        eventsData.sort((a, b) => (a.time || '').localeCompare(b.time || ''));
+
+        eventsData.forEach(ev => {
+            const matchCliente = selectedClientes.includes(ev.cliente);
+            const activeParts = ev.participantes.filter(p => selectedParts.includes(p));
+
+            if (matchCliente && activeParts.length > 0) {
+                const target = document.getElementById(`events-${ev.date}`);
+                if (target) {
+                    const card = document.createElement('div');
+                    card.className = 'event-card';
+                    card.draggable = true;
+                    card.dataset.id = ev.id;
+                    card.dataset.duracao = ev.duracao;
+                    card.dataset.participantes = JSON.stringify(activeParts);
+                    card.style.backgroundColor = ev.color;
+                    
+                    if (activeHighlight && ev.tipoKey !== activeHighlight) {
+                        card.classList.add('dimmed');
+                    }
+                    
+                    const partStr = ev.participantes.join(', ');
+                    card.title = `Clique para ver mais\nCliente: ${ev.cliente}\nParticipantes: ${partStr}\nTipo: ${ev.tipo}`;
+                    card.innerText = ev.cliente;
+
+                    const actions = document.createElement('div');
+                    actions.className = 'card-actions';
+                    
+                    const editBtn = document.createElement('button');
+                    editBtn.className = 'action-btn';
+                    editBtn.innerText = '✎';
+                    editBtn.onclick = (e) => { e.stopPropagation(); startEdit(ev.id); };
+                    
+                    const delBtn = document.createElement('button');
+                    delBtn.className = 'action-btn';
+                    delBtn.innerText = '✕';
+                    delBtn.onclick = (e) => { e.stopPropagation(); if(confirm('Excluir?')) deleteEvent(ev.id); };
+
+                    actions.appendChild(editBtn);
+                    actions.appendChild(delBtn);
+                    card.appendChild(actions);
+                    
+                    target.appendChild(card);
+                }
+            }
+        });
+    }
+
+    function calculateStatsFromDOM() {
+        const stats = {};
+        
+        document.querySelectorAll('.day-cell:not(.empty)').forEach(cell => {
+            const dateISO = cell.dataset.date;
+            if (!dateISO) return;
+
+            const cards = cell.querySelectorAll('.event-card:not(.dimmed)');
+            if (cards.length === 0) return;
+
+            const [y, m, d] = dateISO.split('-');
+            const dObj = new Date(y, m - 1, d);
+            
+            const day = dObj.getDay();
+            const diff = dObj.getDate() - day + (day === 0 ? -6 : 1); 
+            const monday = new Date(dObj.setDate(diff));
+            const startDateStr = `${String(monday.getDate()).padStart(2, '0')}/${String(monday.getMonth() + 1).padStart(2, '0')}`;
+
+            const weekKeyInfo = getWeekNumber(new Date(y, m - 1, d));
+            const sortKey = `${weekKeyInfo.year}-${String(weekKeyInfo.week).padStart(2, '0')}`;
+
+            if (!stats[sortKey]) {
+                stats[sortKey] = {
+                    displayTitle: `Semana ${weekKeyInfo.week} - ${weekKeyInfo.year} (${startDateStr})`,
+                    data: {}
+                };
+            }
+
+            cards.forEach(card => {
+                const duracao = parseInt(card.dataset.duracao) || 0;
+                const parts = JSON.parse(card.dataset.participantes || '[]');
+
+                if (parts.length > 0) {
+                    parts.forEach(p => {
+                        stats[sortKey].data[p] = (stats[sortKey].data[p] || 0) + duracao;
+                    });
+                }
+            });
+        });
+
+        updateAnalytics(stats);
+    }
+
+    function getWeekNumber(d) {
+        const date = new Date(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()));
+        const dayNum = date.getUTCDay() || 7;
+        date.setUTCDate(date.getUTCDate() + 4 - dayNum);
+        const yearStart = new Date(Date.UTC(date.getUTCFullYear(),0,1));
+        const weekNo = Math.ceil((((date - yearStart) / 86400000) + 1)/7);
+        return { year: date.getUTCFullYear(), week: weekNo };
+    }
+
+    function updateAnalytics(stats) {
+        const panel = document.getElementById('analytics-panel');
+        let html = '';
+        
+        const sortedKeys = Object.keys(stats).sort((a, b) => a.localeCompare(b));
+
+        sortedKeys.forEach(key => {
+            const week = stats[key];
+            html += `<div class="stat-week">${week.displayTitle}</div>`;
+            
+            let maxMin = 0;
+            for (const dur of Object.values(week.data)) {
+                if (dur > maxMin) maxMin = dur;
+            }
+
+            const sortedConsultants = Object.entries(week.data).sort((a, b) => b[1] - a[1]);
+
+            for (const [consultor, min] of sortedConsultants) {
+                const horas = Math.floor(min / 60);
+                const mins = min % 60;
+                const timeStr = horas > 0 ? `${horas}h ${mins}m` : `${mins}m`;
+                
+                const isTop = (min === maxMin && min > 0);
+                const cssClass = isTop ? 'stat-item top-consultant' : 'stat-item';
+                
+                html += `<div class="${cssClass}"><span>${consultor}</span><span>${timeStr}</span></div>`;
+            }
+        });
+
+        panel.innerHTML = html || 'Nenhum dado.';
+    }
+
+    document.addEventListener('dragstart', e => {
+        if (e.target.id === 'drag-template') {
+            draggedTemplate = true;
+            draggedEventId = null;
+            e.dataTransfer.effectAllowed = 'copy';
+        } else if (e.target.classList.contains('event-card')) {
+            draggedEventId = parseInt(e.target.dataset.id);
+            draggedTemplate = false;
+            e.dataTransfer.effectAllowed = 'move';
+            e.target.style.opacity = '0.5';
+        }
+    });
+
+    document.addEventListener('dragend', e => {
+        if (e.target.classList.contains('event-card')) {
+            e.target.style.opacity = '';
+        }
+    });
+
+    document.addEventListener('dragover', e => {
+        const cell = e.target.closest('.day-cell:not(.empty)');
+        if (cell) {
+            e.preventDefault();
+            e.dataTransfer.dropEffect = draggedTemplate ? 'copy' : 'move';
+        }
+    });
+
+    document.addEventListener('dragenter', e => {
+        const cell = e.target.closest('.day-cell:not(.empty)');
+        if (cell) {
+            cell.classList.add('drag-over');
+        }
+    });
+
+    document.addEventListener('dragleave', e => {
+        const cell = e.target.closest('.day-cell:not(.empty)');
+        if (cell) {
+            cell.classList.remove('drag-over');
+        }
+    });
+
+    document.addEventListener('drop', e => {
+        const cell = e.target.closest('.day-cell:not(.empty)');
+        if (cell) {
+            e.preventDefault();
+            cell.classList.remove('drag-over');
+            
+            if (draggedEventId !== null) {
+                const newDate = cell.dataset.date;
+                const ev = eventsData.find(x => x.id === draggedEventId);
+                
+                if (ev && ev.date !== newDate) {
+                    ev.date = newDate;
+                    renderEvents(); 
+                }
+                draggedEventId = null;
+            } else if (draggedTemplate) {
+                const baseDate = new Date(cell.dataset.date + 'T12:00:00');
+                const tipoVal = document.getElementById('new-tipo').value;
+                const clienteVal = document.getElementById('new-cliente').value.trim();
+                const partChecks = document.getElementById('participantes-selecao').querySelectorAll('input:checked');
+                const participantesSelecionados = Array.from(partChecks).map(i => i.value);
+
+                if (!clienteVal) return alert("Defina um cliente.");
+
+                uniqueClientes.add(clienteVal);
+
+                const createEvent = (dateObj, tipoReq) => {
+                    let tipoKey = 'default';
+                    let duracao = 0;
+                    const tipoLower = tipoReq.toLowerCase();
+                    let participantesEvento = [...participantesSelecionados];
+                    
+                    if (tipoLower.includes('ram')) { 
+                        tipoKey = 'ram'; 
+                        duracao = 60; 
+                        if (!participantesEvento.includes('Thiago')) {
+                            participantesEvento.push('Thiago');
+                        }
+                    }
+                    else if (tipoLower.includes('grupo') || tipoLower.includes('fup')) { tipoKey = 'grupo'; duracao = 30; tipoReq = 'FUP Grupo'; }
+                    else if (tipoLower.includes('visita')) { tipoKey = 'visita'; duracao = 60; }
+
+                    eventsData.push({
+                        id: Date.now() + Math.floor(Math.random() * 10000),
+                        date: dateObj.toISOString().split('T')[0],
+                        time: '', 
+                        cliente: clienteVal,
+                        duracao: duracao,
+                        participantes: participantesEvento,
+                        color: colors[tipoKey] || '#9e9e9e',
+                        tipo: tipoReq,
+                        tipoKey: tipoKey
+                    });
+                };
+
+                if (tipoVal === 'Ciclo') {
+                    createEvent(baseDate, 'RAM');
+                    const d2 = new Date(baseDate); d2.setDate(d2.getDate() + 14);
+                    createEvent(d2, 'FUP Grupo');
+                    const d3 = new Date(baseDate); d3.setDate(d3.getDate() + 28);
+                    createEvent(d3, 'RAM');
+                    const d4 = new Date(baseDate); d4.setDate(d4.getDate() + 42);
+                    createEvent(d4, 'FUP Grupo');
+                } else {
+                    createEvent(baseDate, tipoVal);
+                }
+
+                populateFilters();
+                renderEvents();
+                draggedTemplate = false;
+            }
+        }
+    });
+
+    initCalendar();
+    populateFilters();
+</script>
+</body>
+</html>
