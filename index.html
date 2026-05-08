@@ -122,10 +122,7 @@
 <body>
 
 <div id="sidebar">
-    <div class="filter-section">
-        <h3>Arquivo</h3>
-        <input type="file" id="csv-file" accept=".csv" style="width:100%; margin-bottom: 0;">
-    </div>
+    
 
     <div class="filter-section">
         <h3 id="form-title">Configurar Evento</h3>
@@ -234,30 +231,6 @@
         'individual': 'var(--fupi-color)',
         'visita': 'var(--visita-color)'
     };
-
-    document.getElementById('csv-file').addEventListener('change', function(e) {
-        const file = e.target.files[0];
-        if (!file) return;
-
-        const apiURL = "https://script.google.com/macros/s/AKfycbyIdNpxM5_zqXVyHoE7QsfslfM1TeeUo0STAePRXnwVTeL5qScx5cxp5cJVK8M9tz8K/exec";
-
-    fetch(apiURL)
-        .then(response => response.json())
-        .then(rawData => {
-            const data = rawData.map(row => {
-                const newRow = {};
-                for (let key in row) {
-                    const newKey = key.trim().toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
-                    newRow[newKey] = row[key];
-                }
-                return newRow;
-            });
-            const results = { data: data };
-                processData(results.data);
-                initCalendar();
-            }
-        });
-    });
 
     function processData(data) {
         eventsData = [];
@@ -852,10 +825,37 @@
                 draggedTemplate = false;
             }
         }
-    }).catch(err => console.error("Erro Fetch:", err));
+    });
 
-    initCalendar();
-    populateFilters();
+    
+    const apiURL = "https://script.google.com/macros/s/AKfycbyIdNpxM5_zqXVyHoE7QsfslfM1TeeUo0STAePRXnwVTeL5qScx5cxp5cJVK8M9tz8K/exec";
+
+    // Mostra estado de carregamento
+    document.getElementById('month-title').innerText = "Carregando agenda online...";
+
+    fetch(apiURL)
+        .then(response => response.json())
+        .then(rawData => {
+            const data = rawData.map(row => {
+                const newRow = {};
+                for (let key in row) {
+                    const newKey = key.trim().toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+                    newRow[newKey] = row[key];
+                }
+                return newRow;
+            });
+            processData(data);
+            initCalendar();
+            // Atraso intencional removido, renderiza título no IntersectionObserver
+        })
+        .catch(err => {
+            console.error("Erro Fetch:", err);
+            document.getElementById('month-title').innerText = "Erro ao carregar dados";
+            // Mesmo com erro, tenta renderizar a grade vazia
+            initCalendar(); 
+            populateFilters();
+        });
+
 </script>
 </body>
 </html>
